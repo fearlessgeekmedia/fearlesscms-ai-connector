@@ -66,6 +66,50 @@ function ai_connector_init() {
 
     // Add admin scripts for editor integration
     fcms_add_hook('admin_footer', 'ai_connector_admin_scripts');
+
+    // Handle AJAX generation requests
+    $action = $_GET['action'] ?? $_POST['action'] ?? '';
+    if ($action === 'ai_generate') {
+        ai_connector_handle_ajax();
+    }
+}
+
+/**
+ * Handles AJAX requests for AI generation
+ */
+function ai_connector_handle_ajax() {
+    // Clear any output buffers
+    while (ob_get_level()) {
+        ob_end_clean();
+    }
+
+    header('Content-Type: application/json');
+
+    // Check if user is logged in
+    if (!isLoggedIn()) {
+        echo json_encode(['success' => false, 'message' => 'Not authenticated']);
+        exit;
+    }
+
+    // Validate CSRF token
+    if (!validate_csrf_token()) {
+        echo json_encode(['success' => false, 'message' => 'Invalid security token']);
+        exit;
+    }
+
+    $prompt = $_POST['prompt'] ?? '';
+    if (empty($prompt)) {
+        echo json_encode(['success' => false, 'message' => 'Prompt is required']);
+        exit;
+    }
+
+    try {
+        $result = fcms_ai_generate_content($prompt);
+        echo json_encode(['success' => true, 'result' => $result]);
+    } catch (Exception $e) {
+        echo json_encode(['success' => false, 'message' => $e->getMessage()]);
+    }
+    exit;
 }
 
 /**
@@ -172,12 +216,7 @@ function ai_connector_admin_scripts() {
         
         try {
             const csrfToken = document.querySelector('input[name="csrf_token"]')?.value || '';
-            // Determine admin path dynamically
-            const urlParams = new URLSearchParams(window.location.search);
-            const currentAction = urlParams.get('action');
-            const handlerPath = window.location.pathname.replace(/\/$/, '') + '/ai-test-handler.php';
-            
-            const response = await fetch(handlerPath, {
+            const response = await fetch('?action=ai_generate', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
                 body: `prompt=${encodeURIComponent(prompt)}&csrf_token=${encodeURIComponent(csrfToken)}`
@@ -442,10 +481,7 @@ function ai_connector_admin_page() {
             resultDiv.textContent = 'Contacting AI provider...';
             
         try {
-                // Determine handler path dynamically
-                const handlerPath = window.location.pathname.replace(/\/$/, '') + '/ai-test-handler.php';
-                
-                const response = await fetch(handlerPath, {
+                const response = await fetch('?action=ai_generate', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
                     body: 'prompt=' + encodeURIComponent(prompt) + '&csrf_token=' + encodeURIComponent(document.querySelector('input[name="csrf_token"]').value)
