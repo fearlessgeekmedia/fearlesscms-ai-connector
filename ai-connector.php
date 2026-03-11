@@ -78,14 +78,16 @@ function ai_connector_admin_scripts() {
         return;
     }
     
-    // Check if provider is configured
+    // Check if current default provider is configured
     global $ai_connector;
     $config = $ai_connector->getConfig();
-    $default_provider = $config['default_provider'] ?? '';
+    $default_provider = $config['default_provider'] ?? 'openai';
     $is_configured = false;
+    $provider_name = 'Unknown';
     
-    if ($default_provider && isset($config['providers'][$default_provider]['api_key'])) {
+    if (isset($config['providers'][$default_provider])) {
         $is_configured = !empty($config['providers'][$default_provider]['api_key']);
+        $provider_name = ucfirst($default_provider);
     }
 
     ?>
@@ -101,8 +103,8 @@ function ai_connector_admin_scripts() {
             <div class="p-6 overflow-y-auto space-y-4">
                 <?php if (!$is_configured): ?>
                     <div class="bg-yellow-100 border-l-4 border-yellow-500 text-yellow-700 p-4 mb-4">
-                        <p class="font-bold">Provider not configured</p>
-                        <p>Please configure your AI provider API keys in the <a href="?action=ai_connector" class="underline">AI Connector settings</a>.</p>
+                        <p class="font-bold">Default Provider (<?php echo $provider_name; ?>) not configured</p>
+                        <p>Please go to <a href="?action=ai_connector" class="underline text-blue-600">AI Connector settings</a> and ensure you have entered an API key and selected the correct Default Provider.</p>
                     </div>
                 <?php endif; ?>
                 
@@ -170,7 +172,12 @@ function ai_connector_admin_scripts() {
         
         try {
             const csrfToken = document.querySelector('input[name="csrf_token"]')?.value || '';
-            const response = await fetch('/admin/ai-test-handler.php', {
+            // Determine admin path dynamically
+            const urlParams = new URLSearchParams(window.location.search);
+            const currentAction = urlParams.get('action');
+            const handlerPath = window.location.pathname.replace(/\/$/, '') + '/ai-test-handler.php';
+            
+            const response = await fetch(handlerPath, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
                 body: `prompt=${encodeURIComponent(prompt)}&csrf_token=${encodeURIComponent(csrfToken)}`
@@ -434,8 +441,11 @@ function ai_connector_admin_page() {
             resultDiv.classList.remove('hidden');
             resultDiv.textContent = 'Contacting AI provider...';
             
-            try {
-                const response = await fetch('/admin/ai-test-handler.php', {
+        try {
+                // Determine handler path dynamically
+                const handlerPath = window.location.pathname.replace(/\/$/, '') + '/ai-test-handler.php';
+                
+                const response = await fetch(handlerPath, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
                     body: 'prompt=' + encodeURIComponent(prompt) + '&csrf_token=' + encodeURIComponent(document.querySelector('input[name="csrf_token"]').value)
