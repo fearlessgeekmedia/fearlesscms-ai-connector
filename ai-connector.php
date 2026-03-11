@@ -377,23 +377,16 @@ function ai_connector_admin_page() {
             <input type="hidden" name="action" value="save_settings">
             <?php if (function_exists('csrf_token_field')) echo csrf_token_field(); ?>
 
-            <div>
-                <label class="block font-bold mb-2">Default Provider</label>
-                <select name="default_provider" class="w-full border rounded px-3 py-2">
-                    <?php foreach ($providers as $pid): ?>
-                        <option value="<?= $pid ?>" <?= ($config['default_provider'] ?? 'openai') === $pid ? 'selected' : '' ?>>
-                            <?= ucfirst($pid) ?>
-                        </option>
-                    <?php endforeach; ?>
-                </select>
-            </div>
-
-            <hr>
-
             <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
                 <!-- OpenAI -->
-                <div class="border p-4 rounded bg-gray-50">
-                    <h3 class="font-bold mb-4 border-bottom">OpenAI (ChatGPT)</h3>
+                <div class="border p-4 rounded bg-gray-50 relative">
+                    <div class="flex justify-between items-center mb-4 border-b pb-2">
+                        <h3 class="font-bold text-lg">OpenAI (ChatGPT)</h3>
+                        <label class="flex items-center cursor-pointer text-sm font-medium">
+                            <input type="radio" name="default_provider" value="openai" <?= ($config['default_provider'] ?? 'openai') === 'openai' ? 'checked' : '' ?> class="mr-2">
+                            Set as Default
+                        </label>
+                    </div>
                     <div class="mb-4">
                         <label class="block text-sm font-medium mb-1">API Key</label>
                         <input type="password" name="openai_api_key" value="<?= htmlspecialchars($config['providers']['openai']['api_key'] ?? '') ?>" class="w-full border rounded px-3 py-2">
@@ -406,7 +399,13 @@ function ai_connector_admin_page() {
 
                 <!-- Gemini -->
                 <div class="border p-4 rounded bg-gray-50">
-                    <h3 class="font-bold mb-4">Google Gemini</h3>
+                    <div class="flex justify-between items-center mb-4 border-b pb-2">
+                        <h3 class="font-bold text-lg">Google Gemini</h3>
+                        <label class="flex items-center cursor-pointer text-sm font-medium">
+                            <input type="radio" name="default_provider" value="gemini" <?= ($config['default_provider'] ?? 'openai') === 'gemini' ? 'checked' : '' ?> class="mr-2">
+                            Set as Default
+                        </label>
+                    </div>
                     <div class="mb-4">
                         <label class="block text-sm font-medium mb-1">API Key</label>
                         <input type="password" name="gemini_api_key" value="<?= htmlspecialchars($config['providers']['gemini']['api_key'] ?? '') ?>" class="w-full border rounded px-3 py-2">
@@ -419,7 +418,13 @@ function ai_connector_admin_page() {
 
                 <!-- Claude -->
                 <div class="border p-4 rounded bg-gray-50">
-                    <h3 class="font-bold mb-4">Anthropic Claude</h3>
+                    <div class="flex justify-between items-center mb-4 border-b pb-2">
+                        <h3 class="font-bold text-lg">Anthropic Claude</h3>
+                        <label class="flex items-center cursor-pointer text-sm font-medium">
+                            <input type="radio" name="default_provider" value="claude" <?= ($config['default_provider'] ?? 'openai') === 'claude' ? 'checked' : '' ?> class="mr-2">
+                            Set as Default
+                        </label>
+                    </div>
                     <div class="mb-4">
                         <label class="block text-sm font-medium mb-1">API Key</label>
                         <input type="password" name="claude_api_key" value="<?= htmlspecialchars($config['providers']['claude']['api_key'] ?? '') ?>" class="w-full border rounded px-3 py-2">
@@ -432,7 +437,13 @@ function ai_connector_admin_page() {
 
                 <!-- Qwen -->
                 <div class="border p-4 rounded bg-gray-50">
-                    <h3 class="font-bold mb-4">Alibaba Qwen</h3>
+                    <div class="flex justify-between items-center mb-4 border-b pb-2">
+                        <h3 class="font-bold text-lg">Alibaba Qwen</h3>
+                        <label class="flex items-center cursor-pointer text-sm font-medium">
+                            <input type="radio" name="default_provider" value="qwen" <?= ($config['default_provider'] ?? 'openai') === 'qwen' ? 'checked' : '' ?> class="mr-2">
+                            Set as Default
+                        </label>
+                    </div>
                     <div class="mb-4">
                         <label class="block text-sm font-medium mb-1">API Key</label>
                         <input type="password" name="qwen_api_key" value="<?= htmlspecialchars($config['providers']['qwen']['api_key'] ?? '') ?>" class="w-full border rounded px-3 py-2">
