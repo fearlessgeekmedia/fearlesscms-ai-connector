@@ -60,7 +60,7 @@ function ai_connector_init() {
     fcms_register_admin_section('ai_connector', [
         'label' => 'AI Connector',
         'menu_order' => 60,
-        'parent' => 'plugins',
+        'parent' => 'manage_plugins',
         'render_callback' => 'ai_connector_admin_page'
     ]);
 }
@@ -142,6 +142,7 @@ function ai_connector_admin_page() {
 
         <form method="POST" class="space-y-8 bg-white p-6 rounded shadow">
             <input type="hidden" name="action" value="save_settings">
+            <?php if (function_exists('csrf_token_field')) echo csrf_token_field(); ?>
 
             <div>
                 <label class="block font-bold mb-2">Default Provider</label>
