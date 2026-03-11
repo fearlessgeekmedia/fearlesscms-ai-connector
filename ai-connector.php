@@ -63,6 +63,193 @@ function ai_connector_init() {
         'parent' => 'manage_plugins',
         'render_callback' => 'ai_connector_admin_page'
     ]);
+
+    // Add admin scripts for editor integration
+    fcms_add_hook('admin_footer', 'ai_connector_admin_scripts');
+}
+
+/**
+ * Injects AI Generation scripts and UI into the admin footer
+ */
+function ai_connector_admin_scripts() {
+    // Only inject on content editing pages
+    $action = $_GET['action'] ?? $_POST['action'] ?? '';
+    if (!in_array($action, ['edit_content', 'new_content', 'create_page'])) {
+        return;
+    }
+    
+    // Check if provider is configured
+    global $ai_connector;
+    $config = $ai_connector->getConfig();
+    $default_provider = $config['default_provider'] ?? '';
+    $is_configured = false;
+    
+    if ($default_provider && isset($config['providers'][$default_provider]['api_key'])) {
+        $is_configured = !empty($config['providers'][$default_provider]['api_key']);
+    }
+
+    ?>
+    <!-- AI Connector Modal -->
+    <div id="aiModal" class="fixed inset-0 bg-black bg-opacity-50 hidden z-[9999] flex items-center justify-center p-4">
+        <div class="bg-white rounded-lg shadow-xl max-w-2xl w-full max-h-[90vh] flex flex-col">
+            <div class="px-6 py-4 border-b flex justify-between items-center">
+                <h3 class="text-xl font-bold text-gray-800">AI Content Generator</h3>
+                <button type="button" onclick="closeAIModal()" class="text-gray-500 hover:text-gray-700">
+                    <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg>
+                </button>
+            </div>
+            <div class="p-6 overflow-y-auto space-y-4">
+                <?php if (!$is_configured): ?>
+                    <div class="bg-yellow-100 border-l-4 border-yellow-500 text-yellow-700 p-4 mb-4">
+                        <p class="font-bold">Provider not configured</p>
+                        <p>Please configure your AI provider API keys in the <a href="?action=ai_connector" class="underline">AI Connector settings</a>.</p>
+                    </div>
+                <?php endif; ?>
+                
+                <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-1">What should I write?</label>
+                    <textarea id="aiPrompt" class="w-full border rounded-md px-3 py-2 h-32 focus:ring-2 focus:ring-purple-500 focus:border-transparent" placeholder="e.g. Write a 3-paragraph blog post about the benefits of organic gardening..."></textarea>
+                </div>
+                
+                <div class="flex items-center space-x-4">
+                    <div class="flex-1">
+                        <label class="block text-sm font-medium text-gray-700 mb-1">Model Variation</label>
+                        <select id="aiModelVariation" class="w-full border rounded-md px-3 py-1 text-sm">
+                            <option value="balanced">Balanced</option>
+                            <option value="creative">Creative</option>
+                            <option value="precise">Precise</option>
+                        </select>
+                    </div>
+                    <div class="flex-1">
+                        <label class="block text-sm font-medium text-gray-700 mb-1">Target Length</label>
+                        <select id="aiTargetLength" class="w-full border rounded-md px-3 py-1 text-sm">
+                            <option value="short">Short</option>
+                            <option value="medium" selected>Medium</option>
+                            <option value="long">Long</option>
+                        </select>
+                    </div>
+                </div>
+
+                <div id="aiResponseContainer" class="hidden space-y-2">
+                    <label class="block text-sm font-medium text-gray-700">Preview:</label>
+                    <div id="aiResponsePreview" class="border rounded-md p-4 bg-gray-50 max-h-60 overflow-y-auto text-sm whitespace-pre-wrap"></div>
+                </div>
+            </div>
+            <div class="px-6 py-4 border-t bg-gray-50 flex justify-end space-x-3 rounded-b-lg">
+                <button type="button" onclick="closeAIModal()" class="px-4 py-2 text-gray-700 hover:bg-gray-200 rounded-md transition">Cancel</button>
+                <button type="button" id="aiRunBtn" onclick="runAIGeneration()" <?php echo !$is_configured ? 'disabled' : ''; ?> class="px-4 py-2 bg-purple-600 text-white rounded-md hover:bg-purple-700 disabled:opacity-50 disabled:cursor-not-allowed transition flex items-center gap-2">
+                    <span id="aiBtnText">Generate Content</span>
+                </button>
+                <button type="button" id="aiInsertBtn" onclick="insertAIContent()" class="hidden px-4 py-2 bg-green-600 text-white rounded-md hover:bg-green-700 transition">Insert into Editor</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+    function openAIModal() {
+        document.getElementById('aiModal').classList.remove('hidden');
+        document.getElementById('aiPrompt').focus();
+    }
+
+    function closeAIModal() {
+        document.getElementById('aiModal').classList.add('hidden');
+    }
+
+    async function runAIGeneration() {
+        const prompt = document.getElementById('aiPrompt').value;
+        const btn = document.getElementById('aiRunBtn');
+        const btnText = document.getElementById('aiBtnText');
+        const responseContainer = document.getElementById('aiResponseContainer');
+        const responsePreview = document.getElementById('aiResponsePreview');
+        const insertBtn = document.getElementById('aiInsertBtn');
+        
+        if (!prompt) return alert('Please enter a prompt');
+        
+        btn.disabled = true;
+        btnText.textContent = 'Generating...';
+        
+        try {
+            const csrfToken = document.querySelector('input[name="csrf_token"]')?.value || '';
+            const response = await fetch('/admin/ai-test-handler.php', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+                body: `prompt=${encodeURIComponent(prompt)}&csrf_token=${encodeURIComponent(csrfToken)}`
+            });
+            
+            const data = await response.json();
+            if (data.success) {
+                responsePreview.textContent = data.result;
+                responseContainer.classList.remove('hidden');
+                insertBtn.classList.remove('hidden');
+                btnText.textContent = 'Regenerate';
+            } else {
+                alert('Error: ' + data.message);
+                btnText.textContent = 'Try Again';
+            }
+        } catch (e) {
+            alert('System Error: ' + e.message);
+            btnText.textContent = 'Generate Content';
+        } finally {
+            btn.disabled = false;
+        }
+    }
+
+    function insertAIContent() {
+        const content = document.getElementById('aiResponsePreview').textContent;
+        
+        // Handle Quill Editor
+        if (typeof editor !== 'undefined' && editor instanceof Quill) {
+            // Check if we're in rich mode or code mode
+            const richContainer = document.getElementById('richEditorContainer');
+            if (richContainer && !richContainer.classList.contains('hidden')) {
+                const range = editor.getSelection() || { index: editor.getLength() };
+                editor.insertText(range.index, content);
+            } else {
+                const codeEditor = document.getElementById('codeEditor');
+                if (codeEditor) {
+                    const start = codeEditor.selectionStart;
+                    const end = codeEditor.selectionEnd;
+                    const text = codeEditor.value;
+                    codeEditor.value = text.substring(0, start) + content + text.substring(end);
+                }
+            }
+        } 
+        // Handle new_content page (different variable name 'quill')
+        else if (typeof quill !== 'undefined' && quill instanceof Quill) {
+             const richContainer = document.getElementById('richEditorContainer');
+            if (richContainer && !richContainer.classList.contains('hidden')) {
+                const range = quill.getSelection() || { index: quill.getLength() };
+                quill.insertText(range.index, content);
+            } else {
+                const codeEditor = document.getElementById('codeEditor');
+                if (codeEditor) {
+                    const start = codeEditor.selectionStart;
+                    const end = codeEditor.selectionEnd;
+                    const text = codeEditor.value;
+                    codeEditor.value = text.substring(0, start) + content + text.substring(end);
+                }
+            }
+        }
+        
+        closeAIModal();
+    }
+
+    // Inject the button into the UI
+    document.addEventListener('DOMContentLoaded', function() {
+        const modeToggle = document.getElementById('toggleMode');
+        if (modeToggle && modeToggle.parentNode) {
+            const aiBtn = document.createElement('button');
+            aiBtn.type = 'button';
+            aiBtn.className = 'px-3 py-1 text-sm bg-purple-600 text-white rounded hover:bg-purple-700 transition-colors flex items-center gap-1 ml-2';
+            aiBtn.innerHTML = '<svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z" /></svg> AI Generate';
+            aiBtn.onclick = openAIModal;
+            
+            // Insert after the toggle button
+            modeToggle.after(aiBtn);
+        }
+    });
+    </script>
+    <?php
 }
 
 // Global function for content generation
