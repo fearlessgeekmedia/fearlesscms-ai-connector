@@ -251,7 +251,7 @@ function ai_connector_admin_page() {
                 const response = await fetch('/admin/ai-test-handler.php', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-                    body: 'prompt=' + encodeURIComponent(prompt)
+                    body: 'prompt=' + encodeURIComponent(prompt) + '&csrf_token=' + encodeURIComponent(document.querySelector('input[name="csrf_token"]').value)
                 });
                 
                 const data = await response.json();
