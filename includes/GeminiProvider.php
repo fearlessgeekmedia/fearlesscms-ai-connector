@@ -6,7 +6,7 @@ class GeminiProvider implements AIProviderInterface {
     private $apiKey;
     private $model;
 
-    public function __construct($apiKey, $model = 'gemini-1.5-pro') {
+    public function __construct($apiKey, $model = 'gemini-2.5-flash') {
         $this->apiKey = $apiKey;
         $this->model = $model;
     }
@@ -42,29 +42,19 @@ class GeminiProvider implements AIProviderInterface {
             'Content-Type: application/json'
         ];
         
-        $ch = curl_init();
-        curl_setopt($ch, CURLOPT_URL, $url);
-        curl_setopt($ch, CURLOPT_POST, true);
-        curl_setopt($ch, CURLOPT_POSTFIELDS, json_encode($data));
-        curl_setopt($ch, CURLOPT_HTTPHEADER, $headers);
-        curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+        $result = HttpHelper::postJson($url, $data, $headers);
         
-        $response = curl_exec($ch);
-        $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
-        $error = curl_error($ch);
-        curl_close($ch);
-        
-        if ($error) {
-            throw new \Exception("Gemini API Error (cURL): " . $error);
+        if ($result['error']) {
+            throw new \Exception("Gemini API Error: " . $result['error']);
         }
         
-        $result = json_decode($response, true);
+        $body = json_decode($result['body'], true);
         
-        if ($httpCode !== 200) {
-            $errorMessage = $result['error']['message'] ?? 'Unknown error';
-            throw new \Exception("Gemini API Error (HTTP $httpCode): " . $errorMessage);
+        if ($result['http_code'] !== 200) {
+            $errorMessage = $body['error']['message'] ?? 'Unknown error';
+            throw new \Exception("Gemini API Error (HTTP {$result['http_code']}): " . $errorMessage);
         }
         
-        return $result['candidates'][0]['content']['parts'][0]['text'] ?? '';
+        return $body['candidates'][0]['content']['parts'][0]['text'] ?? '';
     }
 }

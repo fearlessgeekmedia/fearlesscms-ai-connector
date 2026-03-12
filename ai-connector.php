@@ -13,6 +13,7 @@ define('AI_CONNECTOR_CONFIG', AI_CONNECTOR_DATA_DIR . '/config.json');
 
 // Include provider files
 require_once AI_CONNECTOR_DIR . '/includes/AIProviderInterface.php';
+require_once AI_CONNECTOR_DIR . '/includes/HttpHelper.php';
 require_once AI_CONNECTOR_DIR . '/includes/AIConnector.php';
 require_once AI_CONNECTOR_DIR . '/includes/OpenAIProvider.php';
 require_once AI_CONNECTOR_DIR . '/includes/GeminiProvider.php';
@@ -45,7 +46,7 @@ function ai_connector_init() {
     ));
     $ai_connector->registerProvider('gemini', new GeminiProvider(
         $config['providers']['gemini']['api_key'] ?? '',
-        $config['providers']['gemini']['model'] ?? 'gemini-1.5-pro'
+        $config['providers']['gemini']['model'] ?? 'gemini-2.5-flash'
     ));
     $ai_connector->registerProvider('claude', new ClaudeProvider(
         $config['providers']['claude']['api_key'] ?? '',
@@ -78,8 +79,8 @@ function ai_connector_init() {
  * Handles AJAX requests for AI generation
  */
 function ai_connector_handle_ajax() {
-    // Clear any output buffers
-    while (ob_get_level()) {
+    // Aggressively clear ALL output buffers to ensure clean JSON output
+    while (ob_get_level() > 0) {
         ob_end_clean();
     }
 
@@ -87,12 +88,14 @@ function ai_connector_handle_ajax() {
 
     // Check if user is logged in
     if (!isLoggedIn()) {
+        error_log("AI Connector: AJAX request rejected - User not logged in");
         echo json_encode(['success' => false, 'message' => 'Not authenticated']);
         exit;
     }
 
     // Validate CSRF token
     if (!validate_csrf_token()) {
+        error_log("AI Connector: AJAX request rejected - Invalid CSRF token");
         echo json_encode(['success' => false, 'message' => 'Invalid security token']);
         exit;
     }
@@ -104,9 +107,12 @@ function ai_connector_handle_ajax() {
     }
 
     try {
+        error_log("AI Connector: Generating content for prompt: " . substr($prompt, 0, 50) . "...");
         $result = fcms_ai_generate_content($prompt);
+        error_log("AI Connector: Generation successful, length: " . strlen($result));
         echo json_encode(['success' => true, 'result' => $result]);
     } catch (Exception $e) {
+        error_log("AI Connector: Generation error: " . $e->getMessage());
         echo json_encode(['success' => false, 'message' => $e->getMessage()]);
     }
     exit;
@@ -331,7 +337,7 @@ function ai_connector_admin_page() {
                 ],
                 'gemini' => [
                     'api_key' => trim($_POST['gemini_api_key'] ?? ''),
-                    'model' => trim($_POST['gemini_model'] ?? 'gemini-1.5-pro')
+                    'model' => trim($_POST['gemini_model'] ?? 'gemini-2.5-flash')
                 ],
                 'claude' => [
                     'api_key' => trim($_POST['claude_api_key'] ?? ''),
@@ -412,7 +418,7 @@ function ai_connector_admin_page() {
                     </div>
                     <div>
                         <label class="block text-sm font-medium mb-1">Model</label>
-                        <input type="text" name="gemini_model" value="<?= htmlspecialchars($config['providers']['gemini']['model'] ?? 'gemini-1.5-pro') ?>" class="w-full border rounded px-3 py-2">
+                        <input type="text" name="gemini_model" value="<?= htmlspecialchars($config['providers']['gemini']['model'] ?? 'gemini-2.5-flash') ?>" class="w-full border rounded px-3 py-2">
                     </div>
                 </div>
 
@@ -519,5 +525,5 @@ function ai_connector_admin_page() {
     return ob_get_clean();
 }
 
-// Initialize the plugin
-ai_connector_init();
+// Register the initialization function to the 'init' hook
+fcms_add_hook('init', 'ai_connector_init');

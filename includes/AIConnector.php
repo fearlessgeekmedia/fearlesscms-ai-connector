@@ -20,7 +20,7 @@ class AIConnector {
                 'default_provider' => 'openai',
                 'providers' => [
                     'openai' => ['api_key' => '', 'model' => 'gpt-4o'],
-                    'gemini' => ['api_key' => '', 'model' => 'gemini-1.5-pro'],
+                    'gemini' => ['api_key' => '', 'model' => 'gemini-2.5-flash'],
                     'claude' => ['api_key' => '', 'model' => 'claude-3-5-sonnet-20240620'],
                     'qwen' => ['api_key' => '', 'model' => 'qwen-plus']
                 ]
