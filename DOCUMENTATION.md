@@ -39,6 +39,24 @@ The plugin's admin interface is located in the **Plugins > AI Connector** sectio
 3. **Set Default Provider**: Choose the default AI for generation requests.
 4. **Test Connection**: Use the built-in test interface to verify connectivity.
 
+## Predictive Text Completion
+
+When enabled in the admin settings, the plugin provides inline text predictions as the user types in the Quill content editor.
+
+### How it works
+1. The user types in the rich text editor and pauses for 1.5 seconds.
+2. The plugin sends the recent text context to the configured AI provider via the `ai_complete` AJAX endpoint.
+3. The AI returns a short predicted continuation (up to ~60 tokens).
+4. The suggestion appears as grey italic ghost text at the cursor position.
+5. Press **Tab** to accept the suggestion and insert it into the editor.
+6. Press **Escape** or continue typing to dismiss the suggestion.
+
+### Requirements
+- Predictive completion must be enabled in the AI Connector admin settings.
+- A default AI provider must be configured with a valid API key.
+- The editor must be in rich text mode (not code view).
+- At least 20 characters of text must be present before predictions trigger.
+
 ## Integration Hooks
 
 The plugin integrates with Fearless CMS via the standard plugin system.
@@ -48,8 +66,8 @@ Initializes the `AIConnector` class and registers all providers based on the sto
 
 ### Global Functions
 The following functions are available throughout the CMS after the `init` hook:
-- `fcms_ai_generate_content()`
-- `fcms_ai_complete()`
+- `fcms_ai_generate_content($prompt, $options)` — Full content generation.
+- `fcms_ai_complete($text, $options)` — Predictive text completion (returns a short continuation).
 
 ## Data Storage
 
@@ -60,6 +78,7 @@ Format:
 ```json
 {
     "default_provider": "openai",
+    "predictive_completion": true,
     "providers": {
         "openai": { "api_key": "sk-...", "model": "gpt-4o" },
         "gemini": { "api_key": "...", "model": "gemini-1.5-pro" },

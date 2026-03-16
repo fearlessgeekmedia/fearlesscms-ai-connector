@@ -82,6 +82,9 @@ function ai_connector_init() {
     if ($action === 'ai_list_models') {
         ai_connector_handle_list_models();
     }
+    if ($action === 'ai_complete') {
+        ai_connector_handle_complete();
+    }
 }
 
 /**
@@ -165,6 +168,49 @@ function ai_connector_handle_list_models() {
         $models = $provider->listModels();
         echo json_encode(['success' => true, 'models' => $models]);
     } catch (\Exception $e) {
+        echo json_encode(['success' => false, 'message' => $e->getMessage()]);
+    }
+    exit;
+}
+
+/**
+ * Handles AJAX requests for predictive text completion
+ */
+function ai_connector_handle_complete() {
+    while (ob_get_level() > 0) {
+        ob_end_clean();
+    }
+
+    header('Content-Type: application/json');
+
+    if (!isLoggedIn()) {
+        echo json_encode(['success' => false, 'message' => 'Not authenticated']);
+        exit;
+    }
+
+    if (!validate_csrf_token()) {
+        echo json_encode(['success' => false, 'message' => 'Invalid security token']);
+        exit;
+    }
+
+    // Check if predictive completion is enabled
+    global $ai_connector;
+    $config = $ai_connector->getConfig();
+    if (empty($config['predictive_completion'])) {
+        echo json_encode(['success' => false, 'message' => 'Predictive completion is disabled']);
+        exit;
+    }
+
+    $text = $_POST['text'] ?? '';
+    if (empty($text)) {
+        echo json_encode(['success' => false, 'message' => 'Text context is required']);
+        exit;
+    }
+
+    try {
+        $result = fcms_ai_complete($text);
+        echo json_encode(['success' => true, 'completion' => $result]);
+    } catch (Exception $e) {
         echo json_encode(['success' => false, 'message' => $e->getMessage()]);
     }
     exit;
@@ -353,6 +399,171 @@ function ai_connector_admin_scripts() {
             modeToggle.after(aiBtn);
         }
     });
+
+    <?php if (!empty($config['predictive_completion']) && $is_configured): ?>
+    // --- Predictive Text Completion ---
+    (function() {
+        var completionTimeout = null;
+        var currentSuggestion = '';
+        var ghostOverlay = null;
+        var isRequesting = false;
+        var lastTextLength = 0;
+        var retryCount = 0;
+        var MAX_RETRIES = 20;
+
+        function getQuillInstance() {
+            // Check for Quill instance on the richEditorContainer DOM element
+            var container = document.getElementById('richEditorContainer');
+            if (container && container.__quill) return container.__quill;
+            // Fallback: try global variables (var-declared or window-attached)
+            if (typeof window.editor !== 'undefined' && window.editor instanceof Quill) return window.editor;
+            if (typeof window.quill !== 'undefined' && window.quill instanceof Quill) return window.quill;
+            // Last resort: try to find any .ql-editor and get its Quill instance
+            var qlContainer = document.querySelector('.ql-container');
+            if (qlContainer && qlContainer.__quill) return qlContainer.__quill;
+            return null;
+        }
+
+        function isRichModeActive() {
+            var rc = document.getElementById('richEditorContainer');
+            return rc && !rc.classList.contains('hidden');
+        }
+
+        function createGhostOverlay() {
+            if (ghostOverlay) return ghostOverlay;
+            ghostOverlay = document.createElement('div');
+            ghostOverlay.id = 'ai-ghost-overlay';
+            ghostOverlay.style.cssText = 'position:absolute;color:#9ca3af;pointer-events:none;font-style:italic;white-space:pre-wrap;z-index:10;padding:2px 4px;background:rgba(249,250,251,0.9);border-radius:3px;border:1px solid #e5e7eb;max-width:400px;font-size:14px;line-height:1.5;box-shadow:0 1px 3px rgba(0,0,0,0.1);';
+            ghostOverlay.hidden = true;
+            document.body.appendChild(ghostOverlay);
+            return ghostOverlay;
+        }
+
+        function clearSuggestion() {
+            currentSuggestion = '';
+            if (ghostOverlay) {
+                ghostOverlay.hidden = true;
+            }
+        }
+
+        function showSuggestion(q, text) {
+            clearSuggestion();
+            currentSuggestion = text;
+
+            var selection = q.getSelection();
+            if (!selection) return;
+
+            var bounds = q.getBounds(selection.index);
+            var editorRect = q.container.getBoundingClientRect();
+
+            var overlay = createGhostOverlay();
+            overlay.textContent = text;
+            overlay.style.top = (editorRect.top + bounds.top + bounds.height + window.scrollY) + 'px';
+            overlay.style.left = (editorRect.left + bounds.left + window.scrollX) + 'px';
+            overlay.hidden = false;
+        }
+
+        function acceptSuggestion() {
+            if (!currentSuggestion) return false;
+            var q = getQuillInstance();
+            if (!q || !isRichModeActive()) return false;
+
+            var text = currentSuggestion;
+            clearSuggestion();
+
+            var selection = q.getSelection();
+            var index = selection ? selection.index : q.getLength() - 1;
+            q.insertText(index, text);
+            q.setSelection(index + text.length);
+            return true;
+        }
+
+        function requestCompletion() {
+            var q = getQuillInstance();
+            if (!q || !isRichModeActive() || isRequesting) return;
+
+            var plainText = q.getText();
+            if (plainText.trim().length < 20) return;
+
+            isRequesting = true;
+            var csrfToken = document.querySelector('input[name="csrf_token"]')?.value || '';
+
+            fetch('?action=ai_complete', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+                body: 'text=' + encodeURIComponent(plainText) + '&csrf_token=' + encodeURIComponent(csrfToken)
+            })
+            .then(function(r) { return r.json(); })
+            .then(function(data) {
+                isRequesting = false;
+                if (data.success && data.completion) {
+                    var q2 = getQuillInstance();
+                    if (q2 && isRichModeActive()) {
+                        var currentText = q2.getText();
+                        if (currentText.length === lastTextLength) {
+                            showSuggestion(q2, data.completion);
+                        }
+                    }
+                }
+            })
+            .catch(function() {
+                isRequesting = false;
+            });
+        }
+
+        function initPredictiveCompletion() {
+            var q = getQuillInstance();
+            if (!q) {
+                retryCount++;
+                if (retryCount < MAX_RETRIES) {
+                    setTimeout(initPredictiveCompletion, 500);
+                }
+                return;
+            }
+
+            q.on('text-change', function(delta, oldDelta, source) {
+                if (source !== 'user') return;
+                clearSuggestion();
+                if (!isRichModeActive()) return;
+                lastTextLength = q.getText().length;
+                clearTimeout(completionTimeout);
+                completionTimeout = setTimeout(function() {
+                    requestCompletion();
+                }, 800);
+            });
+
+            q.on('selection-change', function() {
+                clearSuggestion();
+            });
+
+            // Capture Tab/ArrowRight/Escape at the document level before Quill handles them
+            document.addEventListener('keydown', function(e) {
+                if (!currentSuggestion) return;
+                if (e.key === 'Tab' || e.key === 'ArrowRight') {
+                    // Only accept on ArrowRight if cursor is at the end of the text
+                    if (e.key === 'ArrowRight') {
+                        var sel = q.getSelection();
+                        if (!sel || sel.index < q.getLength() - 1) return;
+                    }
+                    e.preventDefault();
+                    e.stopImmediatePropagation();
+                    acceptSuggestion();
+                } else if (e.key === 'Escape') {
+                    e.preventDefault();
+                    clearSuggestion();
+                }
+            }, true);
+        }
+
+        if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', function() {
+                setTimeout(initPredictiveCompletion, 500);
+            });
+        } else {
+            setTimeout(initPredictiveCompletion, 500);
+        }
+    })();
+    <?php endif; ?>
     </script>
     <?php
 }
@@ -366,12 +577,15 @@ function fcms_ai_generate_content($prompt, $options = []) {
     return $ai_connector->generate($prompt, $options);
 }
 
-// Global function for predicted completion
+// Global function for predictive text completion (inline suggestions while typing)
 function fcms_ai_complete($text, $options = []) {
-    $prompt = "Please complete the following text naturally:
+    // Take only the last ~500 chars as context to keep it fast
+    $context = strlen($text) > 500 ? substr($text, -500) : $text;
+    $prompt = "You are a predictive text assistant for a content editor. Given the text the user has written so far, predict and output ONLY the next sentence or phrase they are likely to type. Do not repeat any of the existing text. Do not add quotation marks, explanations, or commentary. Output ONLY the predicted continuation text, nothing else.
 
-" . $text;
-    return fcms_ai_generate_content($prompt, array_merge(['max_tokens' => 100], $options));
+Text so far:
+" . $context;
+    return fcms_ai_generate_content($prompt, array_merge(['max_tokens' => 60, 'temperature' => 0.3], $options));
 }
 
 // Admin page implementation
@@ -383,6 +597,7 @@ function ai_connector_admin_page() {
     if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['action'] === 'save_settings') {
         $new_config = [
             'default_provider' => $_POST['default_provider'] ?? 'openai',
+            'predictive_completion' => isset($_POST['predictive_completion']) ? true : false,
             'providers' => [
                 'openai' => [
                     'api_key' => trim($_POST['openai_api_key'] ?? ''),
@@ -532,6 +747,16 @@ function ai_connector_admin_page() {
                         </div>
                     </div>
                 </div>
+            </div>
+
+            <!-- Predictive Completion Setting -->
+            <div class="border p-4 rounded bg-gray-50 mt-6">
+                <h3 class="font-bold text-lg mb-2">Predictive Text Completion</h3>
+                <p class="text-sm text-gray-600 mb-3">When enabled, AI-powered text suggestions will appear as you type in the content editor. Press <kbd class="px-1.5 py-0.5 bg-gray-200 rounded text-xs font-mono">Tab</kbd> to accept a suggestion or keep typing to dismiss it.</p>
+                <label class="flex items-center cursor-pointer">
+                    <input type="checkbox" name="predictive_completion" value="1" <?= !empty($config['predictive_completion']) ? 'checked' : '' ?> class="mr-2 h-4 w-4">
+                    <span class="font-medium">Enable predictive text completion in the editor</span>
+                </label>
             </div>
 
             <div class="pt-4">
