@@ -57,4 +57,46 @@ class GeminiProvider implements AIProviderInterface {
         
         return $body['candidates'][0]['content']['parts'][0]['text'] ?? '';
     }
+
+    public function listModels() {
+        if (!$this->isConfigured()) {
+            return [];
+        }
+
+        $url = 'https://generativelanguage.googleapis.com/v1beta/models?key=' . $this->apiKey . '&pageSize=100';
+        $headers = [];
+
+        $result = HttpHelper::getJson($url, $headers);
+
+        if ($result['error'] || $result['http_code'] !== 200) {
+            return [];
+        }
+
+        $body = json_decode($result['body'], true);
+        $models = [];
+
+        $excludePatterns = ['image', 'imagen', 'tts', 'embedding', 'aqa', 'banana', 'robotics', 'gemma'];
+        foreach ($body['models'] ?? [] as $model) {
+            $methods = $model['supportedGenerationMethods'] ?? [];
+            if (!in_array('generateContent', $methods)) {
+                continue;
+            }
+            $id = str_replace('models/', '', $model['name'] ?? '');
+            $skip = false;
+            foreach ($excludePatterns as $pattern) {
+                if (stripos($id, $pattern) !== false) {
+                    $skip = true;
+                    break;
+                }
+            }
+            if ($skip) {
+                continue;
+            }
+            $displayName = $model['displayName'] ?? $id;
+            $models[] = ['id' => $id, 'name' => $displayName];
+        }
+
+        usort($models, fn($a, $b) => strcmp($a['id'], $b['id']));
+        return $models;
+    }
 }

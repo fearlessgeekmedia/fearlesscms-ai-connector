@@ -53,4 +53,34 @@ class OpenAIProvider implements AIProviderInterface {
         
         return $body['choices'][0]['message']['content'] ?? '';
     }
+
+    public function listModels() {
+        if (!$this->isConfigured()) {
+            return [];
+        }
+
+        $url = 'https://api.openai.com/v1/models';
+        $headers = [
+            'Authorization: Bearer ' . $this->apiKey,
+        ];
+
+        $result = HttpHelper::getJson($url, $headers);
+
+        if ($result['error'] || $result['http_code'] !== 200) {
+            return [];
+        }
+
+        $body = json_decode($result['body'], true);
+        $models = [];
+
+        foreach ($body['data'] ?? [] as $model) {
+            $id = $model['id'] ?? '';
+            if (strpos($id, 'gpt') === 0 || strpos($id, 'o1') === 0 || strpos($id, 'o3') === 0 || strpos($id, 'o4') === 0) {
+                $models[] = ['id' => $id, 'name' => $id];
+            }
+        }
+
+        usort($models, fn($a, $b) => strcmp($a['id'], $b['id']));
+        return $models;
+    }
 }

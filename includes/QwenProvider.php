@@ -34,6 +34,7 @@ class QwenProvider implements AIProviderInterface {
             'parameters' => [
                 'result_format' => 'message',
                 'temperature' => $options['temperature'] ?? 0.7,
+                'max_tokens' => $options['max_tokens'] ?? 2048,
             ]
         ];
         
@@ -56,5 +57,35 @@ class QwenProvider implements AIProviderInterface {
         }
         
         return $body['output']['choices'][0]['message']['content'] ?? '';
+    }
+
+    public function listModels() {
+        if (!$this->isConfigured()) {
+            return [];
+        }
+
+        $url = 'https://dashscope.aliyuncs.com/compatible-mode/v1/models';
+        $headers = [
+            'Authorization: Bearer ' . $this->apiKey,
+        ];
+
+        $result = HttpHelper::getJson($url, $headers);
+
+        if ($result['error'] || $result['http_code'] !== 200) {
+            return [];
+        }
+
+        $body = json_decode($result['body'], true);
+        $models = [];
+
+        foreach ($body['data'] ?? [] as $model) {
+            $id = $model['id'] ?? '';
+            if (strpos($id, 'qwen') === 0 || strpos($id, 'qwq') === 0) {
+                $models[] = ['id' => $id, 'name' => $id];
+            }
+        }
+
+        usort($models, fn($a, $b) => strcmp($a['id'], $b['id']));
+        return $models;
     }
 }

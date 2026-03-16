@@ -6,7 +6,7 @@ class ClaudeProvider implements AIProviderInterface {
     private $apiKey;
     private $model;
 
-    public function __construct($apiKey, $model = 'claude-3-5-sonnet-20240620') {
+    public function __construct($apiKey, $model = 'claude-sonnet-4-20250514') {
         $this->apiKey = $apiKey;
         $this->model = $model;
     }
@@ -53,5 +53,35 @@ class ClaudeProvider implements AIProviderInterface {
         }
         
         return $body['content'][0]['text'] ?? '';
+    }
+
+    public function listModels() {
+        if (!$this->isConfigured()) {
+            return [];
+        }
+
+        $url = 'https://api.anthropic.com/v1/models?limit=100';
+        $headers = [
+            'x-api-key: ' . $this->apiKey,
+            'anthropic-version: 2023-06-01',
+        ];
+
+        $result = HttpHelper::getJson($url, $headers);
+
+        if ($result['error'] || $result['http_code'] !== 200) {
+            return [];
+        }
+
+        $body = json_decode($result['body'], true);
+        $models = [];
+
+        foreach ($body['data'] ?? [] as $model) {
+            $id = $model['id'] ?? '';
+            $displayName = $model['display_name'] ?? $id;
+            $models[] = ['id' => $id, 'name' => $displayName];
+        }
+
+        usort($models, fn($a, $b) => strcmp($a['id'], $b['id']));
+        return $models;
     }
 }

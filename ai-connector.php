@@ -29,6 +29,12 @@ use AIConnector\QwenProvider;
 // Initialize the plugin
 function ai_connector_init() {
     global $ai_connector;
+    static $initialized = false;
+    
+    if ($initialized) {
+        return;
+    }
+    $initialized = true;
 
     // Create data directory if it doesn't exist
     if (!file_exists(AI_CONNECTOR_DATA_DIR)) {
@@ -50,7 +56,7 @@ function ai_connector_init() {
     ));
     $ai_connector->registerProvider('claude', new ClaudeProvider(
         $config['providers']['claude']['api_key'] ?? '',
-        $config['providers']['claude']['model'] ?? 'claude-3-5-sonnet-20240620'
+        $config['providers']['claude']['model'] ?? 'claude-sonnet-4-20250514'
     ));
     $ai_connector->registerProvider('qwen', new QwenProvider(
         $config['providers']['qwen']['api_key'] ?? '',
@@ -68,10 +74,13 @@ function ai_connector_init() {
     // Add admin scripts for editor integration
     fcms_add_hook('admin_footer', 'ai_connector_admin_scripts');
 
-    // Handle AJAX generation requests
+    // Handle AJAX requests
     $action = $_GET['action'] ?? $_POST['action'] ?? '';
     if ($action === 'ai_generate') {
         ai_connector_handle_ajax();
+    }
+    if ($action === 'ai_list_models') {
+        ai_connector_handle_list_models();
     }
 }
 
@@ -113,6 +122,49 @@ function ai_connector_handle_ajax() {
         echo json_encode(['success' => true, 'result' => $result]);
     } catch (Exception $e) {
         error_log("AI Connector: Generation error: " . $e->getMessage());
+        echo json_encode(['success' => false, 'message' => $e->getMessage()]);
+    }
+    exit;
+}
+
+/**
+ * Handles AJAX requests for listing available models
+ */
+function ai_connector_handle_list_models() {
+    while (ob_get_level() > 0) {
+        ob_end_clean();
+    }
+
+    header('Content-Type: application/json');
+
+    if (!isLoggedIn()) {
+        echo json_encode(['success' => false, 'message' => 'Not authenticated']);
+        exit;
+    }
+
+    $provider_id = $_GET['provider'] ?? '';
+    if (empty($provider_id)) {
+        echo json_encode(['success' => false, 'message' => 'Provider is required']);
+        exit;
+    }
+
+    global $ai_connector;
+    $provider = $ai_connector->getProvider($provider_id);
+
+    if (!$provider) {
+        echo json_encode(['success' => false, 'message' => 'Unknown provider']);
+        exit;
+    }
+
+    if (!$provider->isConfigured()) {
+        echo json_encode(['success' => true, 'models' => []]);
+        exit;
+    }
+
+    try {
+        $models = $provider->listModels();
+        echo json_encode(['success' => true, 'models' => $models]);
+    } catch (\Exception $e) {
         echo json_encode(['success' => false, 'message' => $e->getMessage()]);
     }
     exit;
@@ -289,8 +341,9 @@ function ai_connector_admin_scripts() {
     // Inject the button into the UI
     document.addEventListener('DOMContentLoaded', function() {
         const modeToggle = document.getElementById('toggleMode');
-        if (modeToggle && modeToggle.parentNode) {
+        if (modeToggle && modeToggle.parentNode && !document.getElementById('aiGenerateBtn')) {
             const aiBtn = document.createElement('button');
+            aiBtn.id = 'aiGenerateBtn';
             aiBtn.type = 'button';
             aiBtn.className = 'px-3 py-1 text-sm bg-purple-600 text-white rounded hover:bg-purple-700 transition-colors flex items-center gap-1 ml-2';
             aiBtn.innerHTML = '<svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z" /></svg> AI Generate';
@@ -341,7 +394,7 @@ function ai_connector_admin_page() {
                 ],
                 'claude' => [
                     'api_key' => trim($_POST['claude_api_key'] ?? ''),
-                    'model' => trim($_POST['claude_model'] ?? 'claude-3-5-sonnet-20240620')
+                    'model' => trim($_POST['claude_model'] ?? 'claude-sonnet-4-20250514')
                 ],
                 'qwen' => [
                     'api_key' => trim($_POST['qwen_api_key'] ?? ''),
@@ -399,7 +452,12 @@ function ai_connector_admin_page() {
                     </div>
                     <div>
                         <label class="block text-sm font-medium mb-1">Model</label>
-                        <input type="text" name="openai_model" value="<?= htmlspecialchars($config['providers']['openai']['model'] ?? 'gpt-4o') ?>" class="w-full border rounded px-3 py-2">
+                        <div class="flex gap-2">
+                            <select name="openai_model" id="openai_model_select" class="w-full border rounded px-3 py-2">
+                                <option value="<?= htmlspecialchars($config['providers']['openai']['model'] ?? 'gpt-4o') ?>" selected><?= htmlspecialchars($config['providers']['openai']['model'] ?? 'gpt-4o') ?></option>
+                            </select>
+                            <button type="button" onclick="loadModels('openai')" class="px-3 py-2 bg-gray-200 hover:bg-gray-300 rounded text-sm whitespace-nowrap" title="Refresh model list">↻</button>
+                        </div>
                     </div>
                 </div>
 
@@ -418,7 +476,12 @@ function ai_connector_admin_page() {
                     </div>
                     <div>
                         <label class="block text-sm font-medium mb-1">Model</label>
-                        <input type="text" name="gemini_model" value="<?= htmlspecialchars($config['providers']['gemini']['model'] ?? 'gemini-2.5-flash') ?>" class="w-full border rounded px-3 py-2">
+                        <div class="flex gap-2">
+                            <select name="gemini_model" id="gemini_model_select" class="w-full border rounded px-3 py-2">
+                                <option value="<?= htmlspecialchars($config['providers']['gemini']['model'] ?? 'gemini-2.5-flash') ?>" selected><?= htmlspecialchars($config['providers']['gemini']['model'] ?? 'gemini-2.5-flash') ?></option>
+                            </select>
+                            <button type="button" onclick="loadModels('gemini')" class="px-3 py-2 bg-gray-200 hover:bg-gray-300 rounded text-sm whitespace-nowrap" title="Refresh model list">↻</button>
+                        </div>
                     </div>
                 </div>
 
@@ -437,7 +500,12 @@ function ai_connector_admin_page() {
                     </div>
                     <div>
                         <label class="block text-sm font-medium mb-1">Model</label>
-                        <input type="text" name="claude_model" value="<?= htmlspecialchars($config['providers']['claude']['model'] ?? 'claude-3-5-sonnet-20240620') ?>" class="w-full border rounded px-3 py-2">
+                        <div class="flex gap-2">
+                            <select name="claude_model" id="claude_model_select" class="w-full border rounded px-3 py-2">
+                                <option value="<?= htmlspecialchars($config['providers']['claude']['model'] ?? 'claude-sonnet-4-20250514') ?>" selected><?= htmlspecialchars($config['providers']['claude']['model'] ?? 'claude-sonnet-4-20250514') ?></option>
+                            </select>
+                            <button type="button" onclick="loadModels('claude')" class="px-3 py-2 bg-gray-200 hover:bg-gray-300 rounded text-sm whitespace-nowrap" title="Refresh model list">↻</button>
+                        </div>
                     </div>
                 </div>
 
@@ -456,7 +524,12 @@ function ai_connector_admin_page() {
                     </div>
                     <div>
                         <label class="block text-sm font-medium mb-1">Model</label>
-                        <input type="text" name="qwen_model" value="<?= htmlspecialchars($config['providers']['qwen']['model'] ?? 'qwen-plus') ?>" class="w-full border rounded px-3 py-2">
+                        <div class="flex gap-2">
+                            <select name="qwen_model" id="qwen_model_select" class="w-full border rounded px-3 py-2">
+                                <option value="<?= htmlspecialchars($config['providers']['qwen']['model'] ?? 'qwen-plus') ?>" selected><?= htmlspecialchars($config['providers']['qwen']['model'] ?? 'qwen-plus') ?></option>
+                            </select>
+                            <button type="button" onclick="loadModels('qwen')" class="px-3 py-2 bg-gray-200 hover:bg-gray-300 rounded text-sm whitespace-nowrap" title="Refresh model list">↻</button>
+                        </div>
                     </div>
                 </div>
             </div>
@@ -485,6 +558,52 @@ function ai_connector_admin_page() {
         </div>
 
         <script>
+        async function loadModels(provider) {
+            const select = document.getElementById(provider + '_model_select');
+            const currentValue = select.value;
+
+            select.disabled = true;
+            const originalOption = select.options[select.selectedIndex]?.text;
+            select.options[0].text = 'Loading models...';
+
+            try {
+                const response = await fetch('?action=ai_list_models&provider=' + encodeURIComponent(provider));
+                const data = await response.json();
+
+                if (data.success && data.models.length > 0) {
+                    select.innerHTML = '';
+                    data.models.forEach(function(model) {
+                        const opt = document.createElement('option');
+                        opt.value = model.id;
+                        opt.textContent = model.name !== model.id ? model.name + ' (' + model.id + ')' : model.id;
+                        if (model.id === currentValue) opt.selected = true;
+                        select.appendChild(opt);
+                    });
+                    if (!select.querySelector('[selected]')) {
+                        select.value = currentValue;
+                    }
+                } else {
+                    select.innerHTML = '';
+                    const opt = document.createElement('option');
+                    opt.value = currentValue;
+                    opt.textContent = currentValue;
+                    opt.selected = true;
+                    select.appendChild(opt);
+                }
+            } catch (e) {
+                select.options[0].text = originalOption || currentValue;
+                alert('Error loading models: ' + e.message);
+            } finally {
+                select.disabled = false;
+            }
+        }
+
+        document.addEventListener('DOMContentLoaded', function() {
+            ['openai', 'gemini', 'claude', 'qwen'].forEach(function(provider) {
+                loadModels(provider);
+            });
+        });
+
         async function testAI() {
             const prompt = document.getElementById('test-prompt').value;
             const button = document.getElementById('test-button');
@@ -501,7 +620,7 @@ function ai_connector_admin_page() {
                 const response = await fetch('?action=ai_generate', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-                    body: 'prompt=' + encodeURIComponent(prompt) + '&csrf_token=' + encodeURIComponent(document.querySelector('input[name="csrf_token"]').value)
+                    body: 'prompt=' + encodeURIComponent(prompt) + '&csrf_token=' + encodeURIComponent(document.querySelector('input[name="csrf_token"]')?.value || '')
                 });
                 
                 const data = await response.json();

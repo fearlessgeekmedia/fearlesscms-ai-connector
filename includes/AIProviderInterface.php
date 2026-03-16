@@ -25,4 +25,11 @@ interface AIProviderInterface {
      * @return bool
      */
     public function isConfigured();
+
+    /**
+     * List available models from the provider's API.
+     * 
+     * @return array Array of ['id' => string, 'name' => string]
+     */
+    public function listModels();
 }

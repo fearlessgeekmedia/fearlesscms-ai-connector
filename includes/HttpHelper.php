@@ -4,6 +4,141 @@ namespace AIConnector;
 
 class HttpHelper {
     /**
+     * Make an HTTP GET request.
+     * Uses cURL if available, falls back to file_get_contents, then CLI curl.
+     *
+     * @param string $url
+     * @param array $headers Array of "Header: value" strings
+     * @return array ['body' => string, 'http_code' => int, 'error' => string|null]
+     */
+    public static function getJson($url, $headers = []) {
+        if (function_exists('curl_init')) {
+            return self::getWithCurl($url, $headers);
+        }
+
+        if (in_array('https', stream_get_wrappers())) {
+            return self::getWithStream($url, $headers);
+        }
+
+        return self::getWithExec($url, $headers);
+    }
+
+    private static function getWithCurl($url, $headers) {
+        $ch = curl_init();
+        curl_setopt($ch, CURLOPT_URL, $url);
+        curl_setopt($ch, CURLOPT_HTTPGET, true);
+        curl_setopt($ch, CURLOPT_HTTPHEADER, $headers);
+        curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+        curl_setopt($ch, CURLOPT_TIMEOUT, 30);
+
+        $response = curl_exec($ch);
+        $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        $error = curl_error($ch);
+        curl_close($ch);
+
+        return [
+            'body' => $response ?: '',
+            'http_code' => $httpCode,
+            'error' => $error ?: null,
+        ];
+    }
+
+    private static function getWithStream($url, $headers) {
+        $headerString = implode("\r\n", $headers) . "\r\n";
+
+        $context = stream_context_create([
+            'http' => [
+                'method' => 'GET',
+                'header' => $headerString,
+                'timeout' => 30,
+                'ignore_errors' => true,
+            ],
+            'ssl' => [
+                'verify_peer' => true,
+                'verify_peer_name' => true,
+            ],
+        ]);
+
+        $response = @file_get_contents($url, false, $context);
+
+        if ($response === false) {
+            $lastError = error_get_last();
+            return [
+                'body' => '',
+                'http_code' => 0,
+                'error' => $lastError['message'] ?? 'HTTP request failed',
+            ];
+        }
+
+        $httpCode = 0;
+        if (isset($http_response_header) && is_array($http_response_header)) {
+            foreach ($http_response_header as $header) {
+                if (preg_match('/^HTTP\/[\d.]+ (\d+)/', $header, $matches)) {
+                    $httpCode = (int)$matches[1];
+                }
+            }
+        }
+
+        return [
+            'body' => $response,
+            'http_code' => $httpCode,
+            'error' => null,
+        ];
+    }
+
+    private static function getWithExec($url, $headers) {
+        $curlBin = null;
+        foreach (['/usr/bin/curl', '/usr/local/bin/curl', '/bin/curl'] as $path) {
+            if (file_exists($path)) {
+                $curlBin = $path;
+                break;
+            }
+        }
+        if (!$curlBin) {
+            $which = trim(shell_exec('which curl 2>/dev/null') ?? '');
+            if ($which && file_exists($which)) {
+                $curlBin = $which;
+            }
+        }
+        if (!$curlBin) {
+            return [
+                'body' => '',
+                'http_code' => 0,
+                'error' => 'No HTTP transport available.',
+            ];
+        }
+
+        $cmd = escapeshellarg($curlBin)
+            . ' -s -w "\n%{http_code}" --max-time 30';
+
+        foreach ($headers as $h) {
+            $cmd .= ' -H ' . escapeshellarg($h);
+        }
+
+        $cmd .= ' ' . escapeshellarg($url) . ' 2>&1';
+
+        $output = shell_exec($cmd);
+
+        if ($output === null) {
+            return [
+                'body' => '',
+                'http_code' => 0,
+                'error' => 'curl CLI execution failed',
+            ];
+        }
+
+        $lines = explode("\n", rtrim($output));
+        $httpCode = (int)array_pop($lines);
+        $body = implode("\n", $lines);
+
+        return [
+            'body' => $body,
+            'http_code' => $httpCode,
+            'error' => null,
+        ];
+    }
+
+    /**
      * Make an HTTP POST request with JSON body.
      * Uses cURL if available, falls back to file_get_contents.
      *
