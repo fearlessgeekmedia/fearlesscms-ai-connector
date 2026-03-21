@@ -22,7 +22,8 @@ class AIConnector {
                     'openai' => ['api_key' => '', 'model' => 'gpt-4o'],
                     'gemini' => ['api_key' => '', 'model' => 'gemini-2.5-flash'],
                     'claude' => ['api_key' => '', 'model' => 'claude-sonnet-4-20250514'],
-                    'qwen' => ['api_key' => '', 'model' => 'qwen-plus']
+                    'qwen' => ['api_key' => '', 'model' => 'qwen-plus'],
+                    'openrouter' => ['api_key' => '', 'model' => 'openrouter/auto']
                 ]
             ];
             $this->saveConfig();

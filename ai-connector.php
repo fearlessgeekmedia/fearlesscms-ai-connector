@@ -1,7 +1,7 @@
 <?php
 /*
 Plugin Name: AI Connector
-Description: Connects Fearless CMS to multiple AI providers (ChatGPT, Gemini, Claude, Qwen) for content generation and predicted completion.
+Description: Connects Fearless CMS to multiple AI providers (ChatGPT, Gemini, Claude, Qwen, OpenRouter) for content generation and predicted completion.
 Version: 1.0.0
 Author: FearlessGeek
 */
@@ -19,12 +19,14 @@ require_once AI_CONNECTOR_DIR . '/includes/OpenAIProvider.php';
 require_once AI_CONNECTOR_DIR . '/includes/GeminiProvider.php';
 require_once AI_CONNECTOR_DIR . '/includes/ClaudeProvider.php';
 require_once AI_CONNECTOR_DIR . '/includes/QwenProvider.php';
+require_once AI_CONNECTOR_DIR . '/includes/OpenRouterProvider.php';
 
 use AIConnector\AIConnector;
 use AIConnector\OpenAIProvider;
 use AIConnector\GeminiProvider;
 use AIConnector\ClaudeProvider;
 use AIConnector\QwenProvider;
+use AIConnector\OpenRouterProvider;
 
 // Initialize the plugin
 function ai_connector_init() {
@@ -61,6 +63,10 @@ function ai_connector_init() {
     $ai_connector->registerProvider('qwen', new QwenProvider(
         $config['providers']['qwen']['api_key'] ?? '',
         $config['providers']['qwen']['model'] ?? 'qwen-plus'
+    ));
+    $ai_connector->registerProvider('openrouter', new OpenRouterProvider(
+        $config['providers']['openrouter']['api_key'] ?? '',
+        $config['providers']['openrouter']['model'] ?? 'openrouter/auto'
     ));
 
     // Register admin section
@@ -614,6 +620,10 @@ function ai_connector_admin_page() {
                 'qwen' => [
                     'api_key' => trim($_POST['qwen_api_key'] ?? ''),
                     'model' => trim($_POST['qwen_model'] ?? 'qwen-plus')
+                ],
+                'openrouter' => [
+                    'api_key' => trim($_POST['openrouter_api_key'] ?? ''),
+                    'model' => trim($_POST['openrouter_model'] ?? 'openrouter/auto')
                 ]
             ]
         ];
@@ -747,6 +757,30 @@ function ai_connector_admin_page() {
                         </div>
                     </div>
                 </div>
+
+                <!-- OpenRouter -->
+                <div class="border p-4 rounded bg-gray-50">
+                    <div class="flex justify-between items-center mb-4 border-b pb-2">
+                        <h3 class="font-bold text-lg">OpenRouter</h3>
+                        <label class="flex items-center cursor-pointer text-sm font-medium">
+                            <input type="radio" name="default_provider" value="openrouter" <?= ($config['default_provider'] ?? 'openai') === 'openrouter' ? 'checked' : '' ?> class="mr-2">
+                            Set as Default
+                        </label>
+                    </div>
+                    <div class="mb-4">
+                        <label class="block text-sm font-medium mb-1">API Key</label>
+                        <input type="password" name="openrouter_api_key" value="<?= htmlspecialchars($config['providers']['openrouter']['api_key'] ?? '') ?>" class="w-full border rounded px-3 py-2">
+                    </div>
+                    <div>
+                        <label class="block text-sm font-medium mb-1">Model</label>
+                        <div class="flex gap-2">
+                            <select name="openrouter_model" id="openrouter_model_select" class="w-full border rounded px-3 py-2">
+                                <option value="<?= htmlspecialchars($config['providers']['openrouter']['model'] ?? 'openrouter/auto') ?>" selected><?= htmlspecialchars($config['providers']['openrouter']['model'] ?? 'openrouter/auto') ?></option>
+                            </select>
+                            <button type="button" onclick="loadModels('openrouter')" class="px-3 py-2 bg-gray-200 hover:bg-gray-300 rounded text-sm whitespace-nowrap" title="Refresh model list">↻</button>
+                        </div>
+                    </div>
+                </div>
             </div>
 
             <!-- Predictive Completion Setting -->
@@ -824,7 +858,7 @@ function ai_connector_admin_page() {
         }
 
         document.addEventListener('DOMContentLoaded', function() {
-            ['openai', 'gemini', 'claude', 'qwen'].forEach(function(provider) {
+            ['openai', 'gemini', 'claude', 'qwen', 'openrouter'].forEach(function(provider) {
                 loadModels(provider);
             });
         });
