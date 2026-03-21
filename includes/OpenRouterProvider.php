@@ -54,6 +54,48 @@ class OpenRouterProvider implements AIProviderInterface {
         return $body['choices'][0]['message']['content'] ?? '';
     }
 
+    public function generateStream($prompt, $options = [], callable $onToken = null) {
+        $model = $options['model'] ?? $this->model;
+
+        $url = 'https://openrouter.ai/api/v1/chat/completions';
+
+        $data = [
+            'model' => $model,
+            'messages' => [
+                ['role' => 'user', 'content' => $prompt]
+            ],
+            'temperature' => $options['temperature'] ?? 0.7,
+            'max_tokens' => $options['max_tokens'] ?? 2048,
+            'stream' => true,
+        ];
+
+        $headers = [
+            'Content-Type: application/json',
+            'Authorization: Bearer ' . $this->apiKey,
+        ];
+
+        $buffer = '';
+        $result = HttpHelper::postJsonStream($url, $data, $headers, function($chunk) use ($onToken, &$buffer) {
+            $buffer .= $chunk;
+            while (($pos = strpos($buffer, "\n")) !== false) {
+                $line = trim(substr($buffer, 0, $pos));
+                $buffer = substr($buffer, $pos + 1);
+                if ($line === '' || $line === 'data: [DONE]') continue;
+                if (strpos($line, 'data: ') === 0) {
+                    $json = json_decode(substr($line, 6), true);
+                    $token = $json['choices'][0]['delta']['content'] ?? '';
+                    if ($token !== '' && $onToken) {
+                        $onToken($token);
+                    }
+                }
+            }
+        });
+
+        if ($result['error']) {
+            throw new \Exception("OpenRouter API Error: " . $result['error']);
+        }
+    }
+
     public function listModels() {
         if (!$this->isConfigured()) {
             return [];
@@ -76,6 +118,10 @@ class OpenRouterProvider implements AIProviderInterface {
         foreach ($body['data'] ?? [] as $model) {
             $id = $model['id'] ?? '';
             $name = $model['name'] ?? $id;
+            $outputModalities = $model['architecture']['output_modalities'] ?? [];
+            if (in_array('image', $outputModalities) || in_array('audio', $outputModalities)) {
+                continue;
+            }
             $models[] = ['id' => $id, 'name' => $name];
         }
 

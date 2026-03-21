@@ -91,6 +91,9 @@ function ai_connector_init() {
     if ($action === 'ai_complete') {
         ai_connector_handle_complete();
     }
+    if ($action === 'ai_complete_stream') {
+        ai_connector_handle_complete_stream();
+    }
 }
 
 /**
@@ -119,6 +122,7 @@ function ai_connector_handle_ajax() {
     }
 
     $prompt = $_POST['prompt'] ?? '';
+    $context = $_POST['context'] ?? '';
     if (empty($prompt)) {
         echo json_encode(['success' => false, 'message' => 'Prompt is required']);
         exit;
@@ -126,7 +130,7 @@ function ai_connector_handle_ajax() {
 
     try {
         error_log("AI Connector: Generating content for prompt: " . substr($prompt, 0, 50) . "...");
-        $result = fcms_ai_generate_content($prompt);
+        $result = fcms_ai_generate_content($prompt, ['context' => $context]);
         error_log("AI Connector: Generation successful, length: " . strlen($result));
         echo json_encode(['success' => true, 'result' => $result]);
     } catch (Exception $e) {
@@ -223,6 +227,56 @@ function ai_connector_handle_complete() {
 }
 
 /**
+ * Handles streaming AJAX requests for predictive text completion
+ */
+function ai_connector_handle_complete_stream() {
+    while (ob_get_level() > 0) {
+        ob_end_clean();
+    }
+
+    header('Content-Type: text/event-stream');
+    header('Cache-Control: no-cache');
+    header('Connection: keep-alive');
+
+    if (!isLoggedIn()) {
+        echo "data: " . json_encode(['error' => 'Not authenticated']) . "\n\n";
+        flush();
+        exit;
+    }
+
+    if (!validate_csrf_token()) {
+        echo "data: " . json_encode(['error' => 'Invalid security token']) . "\n\n";
+        flush();
+        exit;
+    }
+
+    global $ai_connector;
+    $config = $ai_connector->getConfig();
+    if (empty($config['predictive_completion'])) {
+        echo "data: " . json_encode(['error' => 'Predictive completion is disabled']) . "\n\n";
+        flush();
+        exit;
+    }
+
+    $text = $_POST['text'] ?? '';
+    if (empty($text)) {
+        echo "data: " . json_encode(['error' => 'Text context is required']) . "\n\n";
+        flush();
+        exit;
+    }
+
+    try {
+        fcms_ai_complete_stream($text);
+        echo "data: [DONE]\n\n";
+        flush();
+    } catch (Exception $e) {
+        echo "data: " . json_encode(['error' => $e->getMessage()]) . "\n\n";
+        flush();
+    }
+    exit;
+}
+
+/**
  * Injects AI Generation scripts and UI into the admin footer
  */
 function ai_connector_admin_scripts() {
@@ -266,9 +320,13 @@ function ai_connector_admin_scripts() {
                     <label class="block text-sm font-medium text-gray-700 mb-1">What should I write?</label>
                     <textarea id="aiPrompt" class="w-full border rounded-md px-3 py-2 h-32 focus:ring-2 focus:ring-purple-500 focus:border-transparent" placeholder="e.g. Write a 3-paragraph blog post about the benefits of organic gardening..."></textarea>
                 </div>
-                
-                <div class="flex items-center space-x-4">
-                    <div class="flex-1">
+
+                <div class="flex items-center space-x-2">
+                    <input type="checkbox" id="aiUseContext" class="h-4 w-4 text-purple-600 focus:ring-purple-500 border-gray-300 rounded">
+                    <label for="aiUseContext" class="text-sm text-gray-700">Use current editor content as context</label>
+                </div>
+
+                <div class="flex items-center space-x-4">                    <div class="flex-1">
                         <label class="block text-sm font-medium text-gray-700 mb-1">Model Variation</label>
                         <select id="aiModelVariation" class="w-full border rounded-md px-3 py-1 text-sm">
                             <option value="balanced">Balanced</option>
@@ -302,6 +360,29 @@ function ai_connector_admin_scripts() {
     </div>
 
     <script>
+    function getEditorContext() {
+        const rc = document.getElementById('richEditorContainer');
+        const isRich = rc && !rc.classList.contains('hidden');
+        
+        if (isRich) {
+            // Try to find Quill instance
+            var container = document.getElementById('richEditorContainer');
+            var q = (container && container.__quill) || 
+                    (typeof window.editor !== 'undefined' && window.editor instanceof Quill ? window.editor : null) ||
+                    (typeof window.quill !== 'undefined' && window.quill instanceof Quill ? window.quill : null);
+            
+            if (!q) {
+                var qlContainer = document.querySelector('.ql-container');
+                if (qlContainer && qlContainer.__quill) q = qlContainer.__quill;
+            }
+            
+            return q ? q.getText() : '';
+        } else {
+            const codeEditor = document.getElementById('codeEditor');
+            return codeEditor ? codeEditor.value : '';
+        }
+    }
+
     function openAIModal() {
         document.getElementById('aiModal').classList.remove('hidden');
         document.getElementById('aiPrompt').focus();
@@ -313,6 +394,7 @@ function ai_connector_admin_scripts() {
 
     async function runAIGeneration() {
         const prompt = document.getElementById('aiPrompt').value;
+        const useContext = document.getElementById('aiUseContext').checked;
         const btn = document.getElementById('aiRunBtn');
         const btnText = document.getElementById('aiBtnText');
         const responseContainer = document.getElementById('aiResponseContainer');
@@ -324,12 +406,17 @@ function ai_connector_admin_scripts() {
         btn.disabled = true;
         btnText.textContent = 'Generating...';
         
+        let context = '';
+        if (useContext) {
+            context = getEditorContext();
+        }
+        
         try {
             const csrfToken = document.querySelector('input[name="csrf_token"]')?.value || '';
             const response = await fetch('?action=ai_generate', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-                body: `prompt=${encodeURIComponent(prompt)}&csrf_token=${encodeURIComponent(csrfToken)}`
+                body: `prompt=${encodeURIComponent(prompt)}&context=${encodeURIComponent(context)}&csrf_token=${encodeURIComponent(csrfToken)}`
             });
             
             const data = await response.json();
@@ -452,10 +539,7 @@ function ai_connector_admin_scripts() {
             }
         }
 
-        function showSuggestion(q, text) {
-            clearSuggestion();
-            currentSuggestion = text;
-
+        function showSuggestionText(q, text) {
             var selection = q.getSelection();
             if (!selection) return;
 
@@ -467,6 +551,12 @@ function ai_connector_admin_scripts() {
             overlay.style.top = (editorRect.top + bounds.top + bounds.height + window.scrollY) + 'px';
             overlay.style.left = (editorRect.left + bounds.left + window.scrollX) + 'px';
             overlay.hidden = false;
+        }
+
+        function showSuggestion(q, text) {
+            clearSuggestion();
+            currentSuggestion = text;
+            showSuggestionText(q, text);
         }
 
         function acceptSuggestion() {
@@ -492,25 +582,58 @@ function ai_connector_admin_scripts() {
             if (plainText.trim().length < 20) return;
 
             isRequesting = true;
+            currentSuggestion = '';
             var csrfToken = document.querySelector('input[name="csrf_token"]')?.value || '';
 
-            fetch('?action=ai_complete', {
+            fetch('?action=ai_complete_stream', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
                 body: 'text=' + encodeURIComponent(plainText) + '&csrf_token=' + encodeURIComponent(csrfToken)
             })
-            .then(function(r) { return r.json(); })
-            .then(function(data) {
-                isRequesting = false;
-                if (data.success && data.completion) {
-                    var q2 = getQuillInstance();
-                    if (q2 && isRichModeActive()) {
-                        var currentText = q2.getText();
-                        if (currentText.length === lastTextLength) {
-                            showSuggestion(q2, data.completion);
+            .then(function(response) {
+                var reader = response.body.getReader();
+                var decoder = new TextDecoder();
+                var accumulated = '';
+                var sseBuffer = '';
+
+                function readChunk() {
+                    return reader.read().then(function(result) {
+                        if (result.done) {
+                            isRequesting = false;
+                            return;
                         }
-                    }
+                        sseBuffer += decoder.decode(result.value, { stream: true });
+                        var lines = sseBuffer.split('\n');
+                        sseBuffer = lines.pop();
+
+                        for (var i = 0; i < lines.length; i++) {
+                            var line = lines[i].trim();
+                            if (line === 'data: [DONE]') {
+                                isRequesting = false;
+                                return;
+                            }
+                            if (line.indexOf('data: ') === 0) {
+                                try {
+                                    var data = JSON.parse(line.substring(6));
+                                    if (data.error) {
+                                        isRequesting = false;
+                                        return;
+                                    }
+                                    if (data.token) {
+                                        accumulated += data.token;
+                                        var q2 = getQuillInstance();
+                                        if (q2 && isRichModeActive() && q2.getText().length === lastTextLength) {
+                                            currentSuggestion = accumulated;
+                                            showSuggestionText(q2, accumulated);
+                                        }
+                                    }
+                                } catch(e) {}
+                            }
+                        }
+                        return readChunk();
+                    });
                 }
+                return readChunk();
             })
             .catch(function() {
                 isRequesting = false;
@@ -580,6 +703,17 @@ function fcms_ai_generate_content($prompt, $options = []) {
     if (!$ai_connector) {
         throw new \Exception("AI Connector not initialized.");
     }
+
+    // Prepend context if provided
+    if (!empty($options['context'])) {
+        $context = $options['context'];
+        // Truncate context to last 10,000 characters if too long
+        if (strlen($context) > 10000) {
+            $context = "..." . substr($context, -10000);
+        }
+        $prompt = "CONTEXT OF THE CONTENT WRITTEN SO FAR:\n" . $context . "\n\n---\n\nUSER REQUEST: " . $prompt . "\n\nInstruction: Use the context above to inform your response. If the user asks to continue, write the next part based on the style and tone of the context. Do not repeat the context in your response.";
+    }
+
     return $ai_connector->generate($prompt, $options);
 }
 
@@ -592,6 +726,24 @@ function fcms_ai_complete($text, $options = []) {
 Text so far:
 " . $context;
     return fcms_ai_generate_content($prompt, array_merge(['max_tokens' => 60, 'temperature' => 0.3], $options));
+}
+
+// Global function for streaming predictive text completion
+function fcms_ai_complete_stream($text, $options = []) {
+    global $ai_connector;
+    if (!$ai_connector) {
+        throw new \Exception("AI Connector not initialized.");
+    }
+    $context = strlen($text) > 500 ? substr($text, -500) : $text;
+    $prompt = "You are a predictive text assistant for a content editor. Given the text the user has written so far, predict and output ONLY the next sentence or phrase they are likely to type. Do not repeat any of the existing text. Do not add quotation marks, explanations, or commentary. Output ONLY the predicted continuation text, nothing else.
+
+Text so far:
+" . $context;
+    $ai_connector->generateStream($prompt, array_merge(['max_tokens' => 60, 'temperature' => 0.3], $options), function($token) {
+        echo "data: " . json_encode(['token' => $token]) . "\n\n";
+        if (ob_get_level()) ob_flush();
+        flush();
+    });
 }
 
 // Admin page implementation

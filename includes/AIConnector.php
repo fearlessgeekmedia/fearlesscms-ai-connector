@@ -68,6 +68,21 @@ class AIConnector {
         return $provider->generate($prompt, $options);
     }
 
+    public function generateStream($prompt, $options = [], callable $onToken = null) {
+        $providerId = $options['provider'] ?? $this->config['default_provider'];
+        $provider = $this->getProvider($providerId);
+
+        if (!$provider) {
+            throw new \Exception("AI Provider '$providerId' not found.");
+        }
+
+        if (!$provider->isConfigured()) {
+            throw new \Exception("AI Provider '$providerId' is not configured. Please check your API keys in the settings.");
+        }
+
+        $provider->generateStream($prompt, $options, $onToken);
+    }
+
     public function getConfig() {
         return $this->config;
     }

@@ -55,6 +55,51 @@ class ClaudeProvider implements AIProviderInterface {
         return $body['content'][0]['text'] ?? '';
     }
 
+    public function generateStream($prompt, $options = [], callable $onToken = null) {
+        $model = $options['model'] ?? $this->model;
+
+        $url = 'https://api.anthropic.com/v1/messages';
+
+        $data = [
+            'model' => $model,
+            'messages' => [
+                ['role' => 'user', 'content' => $prompt]
+            ],
+            'temperature' => $options['temperature'] ?? 0.7,
+            'max_tokens' => $options['max_tokens'] ?? 2048,
+            'stream' => true,
+        ];
+
+        $headers = [
+            'Content-Type: application/json',
+            'x-api-key: ' . $this->apiKey,
+            'anthropic-version: 2023-06-01',
+        ];
+
+        $buffer = '';
+        $result = HttpHelper::postJsonStream($url, $data, $headers, function($chunk) use ($onToken, &$buffer) {
+            $buffer .= $chunk;
+            while (($pos = strpos($buffer, "\n")) !== false) {
+                $line = trim(substr($buffer, 0, $pos));
+                $buffer = substr($buffer, $pos + 1);
+                if ($line === '' || strpos($line, 'event:') === 0) continue;
+                if (strpos($line, 'data: ') === 0) {
+                    $json = json_decode(substr($line, 6), true);
+                    if (($json['type'] ?? '') === 'content_block_delta') {
+                        $token = $json['delta']['text'] ?? '';
+                        if ($token !== '' && $onToken) {
+                            $onToken($token);
+                        }
+                    }
+                }
+            }
+        });
+
+        if ($result['error']) {
+            throw new \Exception("Claude API Error: " . $result['error']);
+        }
+    }
+
     public function listModels() {
         if (!$this->isConfigured()) {
             return [];

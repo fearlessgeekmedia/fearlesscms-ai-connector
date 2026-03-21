@@ -13,6 +13,16 @@ interface AIProviderInterface {
     public function generate($prompt, $options = []);
 
     /**
+     * Generate content as a stream, calling $onToken for each text token.
+     *
+     * @param string $prompt
+     * @param array $options
+     * @param callable $onToken Called with each text token string
+     * @return void
+     */
+    public function generateStream($prompt, $options = [], callable $onToken = null);
+
+    /**
      * Get the provider's name.
      * 
      * @return string

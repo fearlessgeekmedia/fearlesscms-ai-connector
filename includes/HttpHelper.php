@@ -227,6 +227,47 @@ class HttpHelper {
         ];
     }
 
+    /**
+     * Make a streaming HTTP POST request with JSON body.
+     * Calls $onData($chunk) for each chunk received.
+     * Requires cURL.
+     *
+     * @param string $url
+     * @param array $data JSON-encodable data
+     * @param array $headers Array of "Header: value" strings
+     * @param callable $onData Called with each raw chunk of data
+     * @return array ['http_code' => int, 'error' => string|null]
+     */
+    public static function postJsonStream($url, $data, $headers, callable $onData) {
+        $jsonData = json_encode($data);
+
+        if (!function_exists('curl_init')) {
+            return ['http_code' => 0, 'error' => 'Streaming requires the PHP cURL extension.'];
+        }
+
+        $ch = curl_init();
+        curl_setopt($ch, CURLOPT_URL, $url);
+        curl_setopt($ch, CURLOPT_POST, true);
+        curl_setopt($ch, CURLOPT_POSTFIELDS, $jsonData);
+        curl_setopt($ch, CURLOPT_HTTPHEADER, $headers);
+        curl_setopt($ch, CURLOPT_RETURNTRANSFER, false);
+        curl_setopt($ch, CURLOPT_TIMEOUT, 120);
+        curl_setopt($ch, CURLOPT_WRITEFUNCTION, function($ch, $chunk) use ($onData) {
+            $onData($chunk);
+            return strlen($chunk);
+        });
+
+        curl_exec($ch);
+        $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        $error = curl_error($ch);
+        curl_close($ch);
+
+        return [
+            'http_code' => $httpCode,
+            'error' => $error ?: null,
+        ];
+    }
+
     private static function postWithExec($url, $jsonData, $headers) {
         $curlBin = null;
         foreach (['/usr/bin/curl', '/usr/local/bin/curl', '/bin/curl'] as $path) {

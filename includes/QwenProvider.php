@@ -59,6 +59,54 @@ class QwenProvider implements AIProviderInterface {
         return $body['output']['choices'][0]['message']['content'] ?? '';
     }
 
+    public function generateStream($prompt, $options = [], callable $onToken = null) {
+        $model = $options['model'] ?? $this->model;
+
+        $url = 'https://dashscope.aliyuncs.com/api/v1/services/aigc/text-generation/generation';
+
+        $data = [
+            'model' => $model,
+            'input' => [
+                'messages' => [
+                    ['role' => 'user', 'content' => $prompt]
+                ]
+            ],
+            'parameters' => [
+                'result_format' => 'message',
+                'temperature' => $options['temperature'] ?? 0.7,
+                'max_tokens' => $options['max_tokens'] ?? 2048,
+                'incremental_output' => true,
+            ]
+        ];
+
+        $headers = [
+            'Content-Type: application/json',
+            'Authorization: Bearer ' . $this->apiKey,
+            'X-DashScope-SSE: enable',
+        ];
+
+        $buffer = '';
+        $result = HttpHelper::postJsonStream($url, $data, $headers, function($chunk) use ($onToken, &$buffer) {
+            $buffer .= $chunk;
+            while (($pos = strpos($buffer, "\n")) !== false) {
+                $line = trim(substr($buffer, 0, $pos));
+                $buffer = substr($buffer, $pos + 1);
+                if ($line === '' || strpos($line, 'id:') === 0 || strpos($line, 'event:') === 0) continue;
+                if (strpos($line, 'data:') === 0) {
+                    $json = json_decode(trim(substr($line, 5)), true);
+                    $token = $json['output']['choices'][0]['message']['content'] ?? '';
+                    if ($token !== '' && $onToken) {
+                        $onToken($token);
+                    }
+                }
+            }
+        });
+
+        if ($result['error']) {
+            throw new \Exception("Qwen API Error: " . $result['error']);
+        }
+    }
+
     public function listModels() {
         if (!$this->isConfigured()) {
             return [];

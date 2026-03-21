@@ -58,6 +58,51 @@ class GeminiProvider implements AIProviderInterface {
         return $body['candidates'][0]['content']['parts'][0]['text'] ?? '';
     }
 
+    public function generateStream($prompt, $options = [], callable $onToken = null) {
+        $model = $options['model'] ?? $this->model;
+
+        $url = 'https://generativelanguage.googleapis.com/v1beta/models/' . $model . ':streamGenerateContent?alt=sse&key=' . $this->apiKey;
+
+        $data = [
+            'contents' => [
+                [
+                    'parts' => [
+                        ['text' => $prompt]
+                    ]
+                ]
+            ],
+            'generationConfig' => [
+                'temperature' => $options['temperature'] ?? 0.7,
+                'maxOutputTokens' => $options['max_tokens'] ?? 2048,
+            ]
+        ];
+
+        $headers = [
+            'Content-Type: application/json',
+        ];
+
+        $buffer = '';
+        $result = HttpHelper::postJsonStream($url, $data, $headers, function($chunk) use ($onToken, &$buffer) {
+            $buffer .= $chunk;
+            while (($pos = strpos($buffer, "\n")) !== false) {
+                $line = trim(substr($buffer, 0, $pos));
+                $buffer = substr($buffer, $pos + 1);
+                if ($line === '') continue;
+                if (strpos($line, 'data: ') === 0) {
+                    $json = json_decode(substr($line, 6), true);
+                    $token = $json['candidates'][0]['content']['parts'][0]['text'] ?? '';
+                    if ($token !== '' && $onToken) {
+                        $onToken($token);
+                    }
+                }
+            }
+        });
+
+        if ($result['error']) {
+            throw new \Exception("Gemini API Error: " . $result['error']);
+        }
+    }
+
     public function listModels() {
         if (!$this->isConfigured()) {
             return [];
