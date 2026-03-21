@@ -1,7 +1,7 @@
 {
     "name": "AI Connector",
     "description": "Connects Fearless CMS to multiple AI providers (ChatGPT, Gemini, Claude, Qwen) for content generation and predicted completion.",
-    "version": "1.0.0",
+    "version": "0.1.0",
     "author": "FearlessGeek",
     "main": "ai-connector.php",
     "features": [
