@@ -2,7 +2,7 @@
 /*
 Plugin Name: AI Connector
 Description: Connects Fearless CMS to multiple AI providers (ChatGPT, Gemini, Claude, Qwen, OpenRouter) for content generation and predicted completion.
-Version: 1.0.0
+Version: 0.1.0
 Author: FearlessGeek
 */
 
